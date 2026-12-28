@@ -1,10 +1,19 @@
 import Fastify from 'fastify';
+import { timingSafeEqual } from 'node:crypto';
 import cors from '@fastify/cors';
 import type { Engine } from './engine.js';
 import type { Storage } from './storage.js';
 import type { Logger } from 'pino';
 import { buildDailyReport, renderDailyReportHtml } from '@cesar-arb/reporting';
 import { ymdUtc } from '@cesar-arb/risk';
+
+// Compare secrets without leaking their contents or relying on string early exits.
+function tokenMatches(provided: unknown, expected: string): boolean {
+  if (typeof provided !== 'string') return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 export async function createServer(opts: {
   engine: Engine;
@@ -28,7 +37,7 @@ export async function createServer(opts: {
     const token = process.env.CONTROL_TOKEN;
     if (!token) return { code: 403, error: 'CONTROL_TOKEN not configured — controls are locked' };
     const provided = (req.headers['x-control-token'] as string | undefined) ?? '';
-    if (provided !== token) return { code: 403, error: 'bad control token' };
+    if (!tokenMatches(provided, token)) return { code: 403, error: 'bad control token' };
     return null;
   }
 
@@ -50,11 +59,15 @@ export async function createServer(opts: {
 
   fastify.get('/api/trades', async (req) => {
     const limit = Number((req.query as { limit?: string }).limit ?? '100');
-    return { trades: opts.storage.recentTrades(isFinite(limit) ? limit : 100) };
+    return { trades: opts.storage.recentTrades(Number.isFinite(limit) ? Math.max(1, Math.min(500, Math.floor(limit))) : 100) };
   });
 
   fastify.post('/api/kill-switch', async (req, reply) => {
-    const { active } = req.body as { active: boolean };
+    const active = (req.body as { active?: unknown } | null)?.active;
+    if (typeof active !== 'boolean') {
+      reply.code(400);
+      return { ok: false, error: 'active must be a boolean' };
+    }
     // Engaging the kill switch needs no token — anyone may hit the emergency
     // stop. Only DISENGAGING (resuming trading) is authenticated.
     if (!active) {
@@ -64,8 +77,8 @@ export async function createServer(opts: {
         return { ok: false, error: err.error };
       }
     }
-    opts.engine.setKillSwitch(Boolean(active));
-    return { ok: true, killSwitch: Boolean(active) };
+    opts.engine.setKillSwitch(active);
+    return { ok: true, killSwitch: active };
   });
 
   /**
@@ -156,7 +169,7 @@ export async function createServer(opts: {
       return { ok: false, error: 'ADMIN_TOKEN not configured' };
     }
     const provided = (req.headers['x-admin-token'] as string | undefined) ?? '';
-    if (provided !== adminToken) {
+    if (!tokenMatches(provided, adminToken)) {
       reply.code(403);
       return { ok: false, error: 'bad token' };
     }
@@ -175,7 +188,7 @@ export async function createServer(opts: {
       return { ok: false, error: 'ADMIN_TOKEN not configured' };
     }
     const provided = (req.headers['x-admin-token'] as string | undefined) ?? '';
-    if (provided !== adminToken) {
+    if (!tokenMatches(provided, adminToken)) {
       reply.code(403);
       return { ok: false, error: 'bad token' };
     }

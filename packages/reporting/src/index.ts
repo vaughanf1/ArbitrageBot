@@ -26,6 +26,12 @@ export function buildDailyReport(date: string, trades: Trade[]): DailyReport {
   };
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char] ?? char);
+}
+
 export function renderDailyReportHtml(report: DailyReport): string {
   const fmt = (n: number) =>
     `${n >= 0 ? '+' : ''}$${n.toFixed(2)}`;
@@ -34,7 +40,7 @@ export function renderDailyReportHtml(report: DailyReport): string {
   const stratRows = report.byStrategy
     .map(
       (s) =>
-        `<tr><td>${s.strategy}</td><td style="text-align:right">${s.trades}</td><td style="text-align:right;color:${s.pnlUsd >= 0 ? '#0A84FF' : '#ff453a'}">${fmt(s.pnlUsd)}</td></tr>`,
+        `<tr><td>${escapeHtml(s.strategy)}</td><td style="text-align:right">${s.trades}</td><td style="text-align:right;color:${s.pnlUsd >= 0 ? '#0A84FF' : '#ff453a'}">${fmt(s.pnlUsd)}</td></tr>`,
     )
     .join('');
 
@@ -45,11 +51,11 @@ export function renderDailyReportHtml(report: DailyReport): string {
       const time = new Date(t.openedAt).toISOString().slice(11, 19);
       return `<tr>
         <td>${time}</td>
-        <td>${t.strategy}</td>
-        <td>${t.assetClass}</td>
+        <td>${escapeHtml(t.strategy)}</td>
+        <td>${escapeHtml(t.assetClass)}</td>
         <td style="text-align:right">$${t.notionalUsd.toFixed(0)}</td>
         <td style="text-align:right;color:${pnl >= 0 ? '#0A84FF' : '#ff453a'}">${t.pnlUsd === null ? 'Pending' : fmt(pnl)}</td>
-        <td>${t.status}</td>
+        <td>${escapeHtml(t.status)}</td>
       </tr>`;
     })
     .join('');
@@ -57,7 +63,7 @@ export function renderDailyReportHtml(report: DailyReport): string {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"/>
-<title>Cesar Arb Bot — Daily Report ${report.date}</title>
+<title>Cesar Arb Bot — Daily Report ${escapeHtml(report.date)}</title>
 <style>
   body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
          background: #f5f5f7; color: #1d1d1f; margin: 0; padding: 24px; }
@@ -75,7 +81,7 @@ export function renderDailyReportHtml(report: DailyReport): string {
 </head><body>
 <div class="card">
   <h1>Daily Report</h1>
-  <div class="muted">${report.date}</div>
+  <div class="muted">${escapeHtml(report.date)}</div>
   <div style="margin-top:24px">
     <div class="stat"><div class="l">P&amp;L</div><div class="v" style="color:${report.totalPnlUsd >= 0 ? '#0A84FF' : '#ff453a'}">${fmt(report.totalPnlUsd)}</div></div>
     <div class="stat"><div class="l">Trades</div><div class="v">${report.trades.length}</div></div>
